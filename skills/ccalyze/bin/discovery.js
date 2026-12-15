@@ -1,4 +1,5 @@
-import { resolve } from 'node:path';
+import { resolve, basename, dirname } from 'node:path';
+import { homedir, platform } from 'node:os';
 import { readdirSync, statSync, existsSync } from 'node:fs';
 /**
  * Find the session transcripts touched within [from, to].
@@ -11,17 +12,15 @@ import { readdirSync, statSync, existsSync } from 'node:fs';
  * on a real 7-day total). Deduping here also avoids re-parsing the same 70MB file
  * once per alias.
  */
-export function discoverSessionFiles(claudeDir, from, to) {
+export function discoverSessionFiles(claudeDir, from, to, desktopDir) {
     const projectsDir = resolve(claudeDir, 'projects');
-    if (!existsSync(projectsDir))
-        return [];
     const results = [];
     /** Physical files already collected, keyed `device:inode`. */
     const seenFiles = new Set();
     const toEnd = new Date(to);
     toEnd.setDate(toEnd.getDate() + 1);
     /** Collect a transcript if it is in range and not already seen via another path. */
-    const collect = (filePath, project) => {
+    const collect = (filePath, project, cowork = false) => {
         let fstat;
         try {
             fstat = statSync(filePath);
@@ -35,9 +34,9 @@ export function discoverSessionFiles(claudeDir, from, to) {
         if (seenFiles.has(physicalKey))
             return;
         seenFiles.add(physicalKey);
-        results.push({ filePath, project });
+        results.push(cowork ? { filePath, project, cowork: true } : { filePath, project });
     };
-    for (const projDir of readdirSync(projectsDir)) {
+    for (const projDir of existsSync(projectsDir) ? readdirSync(projectsDir) : []) {
         const projPath = resolve(projectsDir, projDir);
         let stat;
         try {
@@ -77,7 +76,61 @@ export function discoverSessionFiles(claudeDir, from, to) {
             }
         }
     }
+    if (desktopDir) {
+        for (const file of findCoworkAuditFiles(desktopDir))
+            collect(file, COWORK_PROJECT, true);
+    }
     return results;
+}
+/** Project label every Claude Desktop Cowork session is filed under. */
+export const COWORK_PROJECT = 'cowork';
+/**
+ * Where Claude Desktop keeps its data. `CCALYZE_DESKTOP_DIR` overrides it (tests, odd installs).
+ * macOS is verified; the Windows and Linux paths are the expected ones and unverified.
+ */
+export function defaultDesktopDir() {
+    const override = process.env.CCALYZE_DESKTOP_DIR;
+    if (override)
+        return override;
+    if (platform() === 'darwin')
+        return resolve(homedir(), 'Library', 'Application Support', 'Claude');
+    if (platform() === 'win32') {
+        return resolve(process.env.APPDATA ?? resolve(homedir(), 'AppData', 'Roaming'), 'Claude');
+    }
+    return resolve(process.env.XDG_CONFIG_HOME ?? resolve(homedir(), '.config'), 'Claude');
+}
+/** Session identity of a Cowork log: its `local_<id>` directory name (the file holds several `session_id`s). */
+export function coworkSessionId(auditPath) {
+    return basename(dirname(auditPath));
+}
+/**
+ * `<desktopDir>/local-agent-mode-sessions/<org>/<user>/local_<id>/audit.jsonl`.
+ * The format is undocumented, so every step fails soft: anything missing or unreadable is skipped.
+ */
+function findCoworkAuditFiles(desktopDir) {
+    const subdirs = (dir) => {
+        try {
+            return readdirSync(dir, { withFileTypes: true })
+                .filter((e) => e.isDirectory())
+                .map((e) => resolve(dir, e.name));
+        }
+        catch {
+            return [];
+        }
+    };
+    const files = [];
+    for (const org of subdirs(resolve(desktopDir, 'local-agent-mode-sessions'))) {
+        for (const user of subdirs(org)) {
+            for (const session of subdirs(user)) {
+                if (!basename(session).startsWith('local_'))
+                    continue;
+                const audit = resolve(session, 'audit.jsonl');
+                if (existsSync(audit))
+                    files.push(audit);
+            }
+        }
+    }
+    return files;
 }
 /** Fold `incoming` into `existing`, keeping the max of each token field. */
 function mergeUsage(existing, incoming) {
