@@ -72,7 +72,7 @@ describe('Cowork sessions in the report', () => {
     assert.equal(out.byProject[0].project, 'cowork');
   });
 
-  it('leaves it out when no desktop folder is given (--no-cowork)', async () => {
+  it('leaves it out when no desktop folder is given (the default)', async () => {
     const out = await analyzeRange(claudeDir, range, false);
     assert.equal(out.summary.totalSessions, 0);
   });
@@ -82,7 +82,7 @@ describe('Cowork sessions in the report', () => {
     assert.equal(out.summary.totalSessions, 0);
   });
 
-  it('the CLI reads Cowork by default and --no-cowork switches it off', () => {
+  it('the CLI leaves Cowork out by default, and --cowork reads it and says its output tokens read low', () => {
     const run = (extra: string[]) => {
       const r = spawnSync(
         process.execPath,
@@ -93,9 +93,13 @@ describe('Cowork sessions in the report', () => {
         },
       );
       assert.equal(r.status, 0, r.stderr);
-      return JSON.parse(r.stdout).summary.totalSessions;
+      return JSON.parse(r.stdout);
     };
-    assert.equal(run([]), 1);
-    assert.equal(run(['--no-cowork']), 0);
+    const off = run([]);
+    assert.equal(off.summary.totalSessions, 0);
+    assert.ok(!off.tips.some((t: string) => /read low/.test(t)));
+    const on = run(['--cowork']);
+    assert.equal(on.summary.totalSessions, 1);
+    assert.ok(on.tips.some((t: string) => /output tokens and cost read low/.test(t)));
   });
 });

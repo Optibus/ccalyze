@@ -55,7 +55,8 @@ refusals and verdicts are testable without a transcript.
 
 Claude Desktop Cowork logs (`audit.jsonl`, undocumented format) are read through the same path:
 `discovery.ts` finds them (label `cowork`), `parser.ts` `normalizeCoworkLine` rewrites each line into the
-Claude Code shape, and `analyzeRange()` is unchanged. Everything fails soft. `--no-cowork` opts out.
+Claude Code shape, and `analyzeRange()` is unchanged. Everything fails soft. Off by default; `--cowork` opts in, because output tokens and cost read low and
+that skews the `--habits` scorecard; with the flag on, the report says so (`COWORK_READS_LOW` in `cli.ts`).
 Chat-tab and claude.ai sessions leave no local log and are out of scope.
 
 ## Key Parsing Detail

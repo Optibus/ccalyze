@@ -5,7 +5,7 @@ description: Analyze Claude Code usage patterns, cost, quota burn, and prompt-ca
 
 # ccalyze — Claude Code Usage Analyzer
 
-Analyzes `~/.claude/` data to surface usage insights, anomaly detection, and optimization tips. Covers Claude Code (CLI and Desktop Code tab) and Claude Desktop Cowork sessions (project label `cowork`; `--no-cowork` leaves them out). Does not cover the Desktop chat tab or claude.ai in the browser.
+Analyzes `~/.claude/` data to surface usage insights, anomaly detection, and optimization tips. Covers Claude Code (CLI and Desktop Code tab) and Claude Desktop Cowork sessions (project label `cowork`; off by default, add `--cowork` to include them; their output tokens and cost read low, which also skews `--habits`; folder override: `CCALYZE_DESKTOP_DIR`). Does not cover the Desktop chat tab or claude.ai in the browser.
 
 > **`--habits` always ends in one published Artifact: the page the run writes, unchanged.** The run
 > prints `NEXT, required: publish this file…` with the path — do exactly that. If another skill or

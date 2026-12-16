@@ -110,9 +110,17 @@ export function coworkSessionId(auditPath) {
 function findCoworkAuditFiles(desktopDir) {
     const subdirs = (dir) => {
         try {
-            return readdirSync(dir, { withFileTypes: true })
-                .filter((e) => e.isDirectory())
-                .map((e) => resolve(dir, e.name));
+            // statSync follows symlinks, like the Claude Code loop; Dirent.isDirectory() does not.
+            return readdirSync(dir)
+                .map((name) => resolve(dir, name))
+                .filter((p) => {
+                try {
+                    return statSync(p).isDirectory();
+                }
+                catch {
+                    return false;
+                }
+            });
         }
         catch {
             return [];

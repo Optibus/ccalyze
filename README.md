@@ -8,15 +8,18 @@ Claude Code usage analyzer. Parses your local `~/.claude/` data to show costs, c
   Claude Desktop **Cowork** sessions, from Desktop's `local-agent-mode-sessions/*/*/local_*/audit.jsonl`.
   Cowork sessions show up under the project label `cowork`.
 - **Not covered:** the Claude Desktop chat tab and claude.ai in the browser. They leave no local usage log.
-- All of these draw from the same subscription limit, so Cowork is included by default. Pass
-  `--no-cowork` to leave it out.
+- All of these draw from the same subscription limit, but Cowork is **off by default**: its output
+  tokens and cost read low (below), which also skews the `--habits` scores. Pass `--cowork` to include it;
+  the report then says so.
 - Cowork's log format is undocumented and can change with any Desktop release; an unreadable log is
   skipped, never an error. Verified on macOS (`~/Library/Application Support/Claude`); the Windows
   (`%APPDATA%\Claude`) and Linux (`~/.config/Claude`) paths are expected but unverified. Set
   `CCALYZE_DESKTOP_DIR` to point at a different Claude Desktop data folder.
 - Known limit: Cowork logs hold a streaming placeholder for output tokens, so output tokens and the
-  cost built on them read low (see the PR that added this for the measured gap). Cowork compactions and
-  usage-limit stops are not mapped and read as zero.
+  cost built on them read low (see the PR that added this for the measured gap). In `--habits` that
+  inflates "old context re-read per output token" and lowers cost per prompt; compactions and
+  usage-limit stops are not mapped and read as zero, so Cowork sessions also count as no-compaction.
+  With `--cowork`, the report carries this as a caveat.
 
 Zero runtime dependencies. Reads local files only, never modifies them, never phones home.
 
@@ -63,7 +66,7 @@ ccalyze 30d                          # last 30 days
 ccalyze 2026-03-01 2026-03-15       # custom date range
 ccalyze today --json                 # raw JSON output
 ccalyze --deep                       # add the per-session behavioral index (see below)
-ccalyze --no-cowork                  # Claude Code only, leave Claude Desktop Cowork sessions out
+ccalyze --cowork                     # also read Claude Desktop Cowork sessions (off by default)
 ccalyze --habits                     # compare the last 7 complete days with the 7 before (see below)
 ```
 

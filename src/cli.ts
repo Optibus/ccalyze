@@ -77,8 +77,8 @@ export interface ParsedArgs {
   /** `OLD=NEW` project-label renames for the habits report. */
   aliases: Record<string, string>;
   redactProjects: boolean;
-  /** Leave Claude Desktop Cowork sessions out; by default they are read. */
-  noCowork: boolean;
+  /** Also read Claude Desktop Cowork sessions; off by default. */
+  cowork: boolean;
   /** Days counting as the weekend for the off-hours row, `0` = Sunday. */
   weekendDays?: number[];
   /**
@@ -152,7 +152,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     habits: false,
     singleWindow: false,
     redactProjects: false,
-    noCowork: false,
+    cowork: false,
   };
   const aliases: Record<string, string> = {};
   const positional: string[] = [];
@@ -174,7 +174,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     else if (name === '--habits') flags.habits = true;
     else if (name === '--single-window') flags.singleWindow = true;
     else if (name === '--redact-projects') flags.redactProjects = true;
-    else if (name === '--no-cowork') flags.noCowork = true;
+    else if (name === '--cowork') flags.cowork = true;
     else if (name === '--no-html') {
       // Refused by name rather than as an unknown option: it used to exist, and
       // someone reaching for it deserves to hear why it went away.
@@ -424,10 +424,22 @@ export async function analyzeRange(
   return output;
 }
 
-/** Cowork sessions are read unless `--no-cowork` was passed. */
+/** Cowork sessions are read only when `--cowork` was passed. */
 function desktopDirFor(args: ParsedArgs): string | undefined {
-  return args.noCowork ? undefined : defaultDesktopDir();
+  return args.cowork ? defaultDesktopDir() : undefined;
 }
+
+/**
+ * Cowork logs hold a streaming placeholder for output tokens, so output tokens and
+ * cost read low, and anything divided by them (cache re-read per output token, cost
+ * per prompt) is skewed. Compactions are not mapped, so the no-compaction share is too.
+ */
+const COWORK_READS_LOW =
+  'Cowork sessions are included (--cowork). Their logs hold only a streaming placeholder for ' +
+  'output tokens, so output tokens and cost read low for them. That also skews the habit scores ' +
+  'built on those figures: old context re-read per output token reads high and cost per prompt ' +
+  'reads low. Cowork compactions are not mapped, so Cowork sessions also count as no-compaction. ' +
+  'Run without --cowork to see Claude Code habits undistorted.';
 
 /**
  * Run the two-window habit comparison.
@@ -451,6 +463,7 @@ async function runHabits(claudeDir: string, args: ParsedArgs): Promise<void> {
     weekendDays: args.weekendDays,
   });
 
+  if (args.cowork) report.caveats.coworkReadsLow = COWORK_READS_LOW;
   for (const warning of warnings) console.error(warning);
 
   // stdout stays JSON whether or not a page was written: it is the documented
@@ -520,7 +533,8 @@ Range (default 7d):
 Options:
   --deep                    include the per-prompt index
   --json                    emit JSON (the default, and the only, output)
-  --no-cowork               leave Claude Desktop Cowork sessions out (read by default)
+  --cowork                  also read Claude Desktop Cowork sessions (off by default; output tokens
+                            and cost read low for them; folder override: CCALYZE_DESKTOP_DIR)
   --update-prices           fetch the published prices and save them for this machine
   --check-prices            compare built-in prices with the published page (exit 1 on drift)
   --version, -v             print version
@@ -589,6 +603,7 @@ async function main() {
 
   const range = resolveDateRange(args.rangeArg, args.customFrom, args.customTo);
   const output = await analyzeRange(claudeDir, range, args.deep, desktopDirFor(args));
+  if (args.cowork) output.tips.unshift(COWORK_READS_LOW);
 
   // Output
   console.log(JSON.stringify(output, null, 2));
