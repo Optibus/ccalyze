@@ -96,9 +96,30 @@ export function classifyUserLine(obj) {
 export function isRateLimitLine(obj) {
     return obj.type === 'assistant' && obj.isApiErrorMessage === true && obj.error === 'rate_limit';
 }
-export async function parseSessionFile(filePath) {
+/**
+ * Rewrite one Claude Desktop Cowork `audit.jsonl` line into the Claude Code line
+ * shape, so the one parser below reads both. Differences: `request_id` for
+ * `requestId`, `parent_tool_use_id` (non-null) for `isSidechain`, and text the
+ * person did not type (`isSynthetic` / `isReplay`) is marked `isMeta`.
+ * Compactions and usage-limit stops are not mapped: neither appears in the one
+ * sample seen, and `rate_limit_event` there is a status report (`allowed`), not a stop.
+ */
+export function normalizeCoworkLine(obj) {
+    if (!obj || typeof obj !== 'object')
+        return obj;
+    const out = { ...obj };
+    if (obj.parent_tool_use_id != null)
+        out.isSidechain = true;
+    if (obj.type === 'assistant')
+        out.requestId = obj.request_id;
+    if (obj.type === 'user' && (obj.isSynthetic === true || obj.isReplay === true))
+        out.isMeta = true;
+    return out;
+}
+export async function parseSessionFile(filePath, opts = {}) {
+    const cowork = opts.coworkSessionId !== undefined;
     const byRequest = new Map();
-    let sessionId = '';
+    let sessionId = opts.coworkSessionId ?? '';
     let startTime = '';
     let endTime = '';
     let promptCount = 0;
@@ -118,6 +139,8 @@ export async function parseSessionFile(filePath) {
         catch {
             continue;
         }
+        if (cowork)
+            obj = normalizeCoworkLine(obj);
         if (!sessionId && obj.sessionId) {
             sessionId = obj.sessionId;
         }
