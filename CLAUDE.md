@@ -51,6 +51,14 @@ quotes figures out of the same object. There is no second set of numbers to keep
 Nothing in `habits.ts` touches the filesystem — it is pure functions over `CcalyzeOutput`, so the
 refusals and verdicts are testable without a transcript.
 
+## Cowork sessions
+
+Claude Desktop Cowork logs (`audit.jsonl`, undocumented format) are read through the same path:
+`discovery.ts` finds them (label `cowork`), `parser.ts` `normalizeCoworkLine` rewrites each line into the
+Claude Code shape, and `analyzeRange()` is unchanged. Everything fails soft. Off by default; `--cowork` opts in, because output tokens and cost read low and
+that skews the `--habits` scorecard; with the flag on, the report says so (`COWORK_READS_LOW` in `cli.ts`).
+Chat-tab and claude.ai sessions leave no local log and are out of scope.
+
 ## Key Parsing Detail
 
 Session JSONL files have multiple entries per API request (streaming). Deduplicate by `requestId`, take max of each token field.

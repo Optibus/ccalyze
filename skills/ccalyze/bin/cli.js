@@ -3,7 +3,7 @@ import { resolve, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { statSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { parseSessionFile, parseHistoryFile } from "./parser.js";
-import { discoverSessionFiles, mergeSessions } from "./discovery.js";
+import { discoverSessionFiles, mergeSessions, coworkSessionId, defaultDesktopDir } from "./discovery.js";
 import { aggregate } from "./aggregator.js";
 import { detectAnomalies } from "./anomalies.js";
 import { generateTips } from "./tips.js";
@@ -85,6 +85,7 @@ export function parseArgs(argv) {
         habits: false,
         singleWindow: false,
         redactProjects: false,
+        cowork: false,
     };
     const aliases = {};
     const positional = [];
@@ -114,6 +115,8 @@ export function parseArgs(argv) {
             flags.singleWindow = true;
         else if (name === '--redact-projects')
             flags.redactProjects = true;
+        else if (name === '--cowork')
+            flags.cowork = true;
         else if (name === '--no-html') {
             // Refused by name rather than as an unknown option: it used to exist, and
             // someone reaching for it deserves to hear why it went away.
@@ -261,7 +264,9 @@ export function resolveDateRange(rangeArg, customFrom, customTo) {
  * normal run takes: a habit comparison is only as trustworthy as the two figures
  * being identical in derivation, so there must be no second aggregation code path.
  */
-export async function analyzeRange(claudeDir, range, deep) {
+export async function analyzeRange(claudeDir, range, deep, 
+/** Claude Desktop data dir, to include Cowork sessions. Unset means Claude Code only. */
+desktopDir) {
     const from = new Date(range.from);
     const to = new Date(range.to);
     // A UTC step, because `new Date('2026-08-10')` parses as UTC midnight. Stepping
@@ -277,10 +282,19 @@ export async function analyzeRange(claudeDir, range, deep) {
         ? await parseHistoryFile(historyPath, from, toEnd)
         : [];
     // Discover and parse session files
-    const sessionFiles = discoverSessionFiles(claudeDir, from, toEnd);
+    const sessionFiles = discoverSessionFiles(claudeDir, from, toEnd, desktopDir);
     const sessions = [];
-    for (const { filePath, project } of sessionFiles) {
-        const parsed = await parseSessionFile(filePath);
+    for (const { filePath, project, cowork } of sessionFiles) {
+        let parsed;
+        try {
+            parsed = await parseSessionFile(filePath, cowork ? { coworkSessionId: coworkSessionId(filePath) } : {});
+        }
+        catch (e) {
+            // Cowork's format is undocumented: an unreadable log is skipped, never fatal.
+            if (cowork)
+                continue;
+            throw e;
+        }
         if (parsed.messages.length === 0)
             continue;
         // Filter messages to only those within the date range
@@ -325,6 +339,20 @@ export async function analyzeRange(claudeDir, range, deep) {
     output.tips = generateTips(output);
     return output;
 }
+/** Cowork sessions are read only when `--cowork` was passed. */
+function desktopDirFor(args) {
+    return args.cowork ? defaultDesktopDir() : undefined;
+}
+/**
+ * Cowork logs hold a streaming placeholder for output tokens, so output tokens and
+ * cost read low, and anything divided by them (cache re-read per output token, cost
+ * per prompt) is skewed. Compactions are not mapped, so the no-compaction share is too.
+ */
+const COWORK_READS_LOW = 'Cowork sessions are included (--cowork). Their logs hold only a streaming placeholder for ' +
+    'output tokens, so output tokens and cost read low for them. That also skews the habit scores ' +
+    'built on those figures: old context re-read per output token reads high and cost per prompt ' +
+    'reads low. Cowork compactions are not mapped, so Cowork sessions also count as no-compaction. ' +
+    'Run without --cowork to see Claude Code habits undistorted.';
 /**
  * Run the two-window habit comparison.
  *
@@ -335,8 +363,8 @@ export async function analyzeRange(claudeDir, range, deep) {
 async function runHabits(claudeDir, args) {
     const today = new Date().toISOString().slice(0, 10);
     const windows = resolveHabitWindows(args.habitsLength, today);
-    const current = await analyzeRange(claudeDir, windows.current, args.deep);
-    const prior = args.singleWindow ? null : await analyzeRange(claudeDir, windows.prior, args.deep);
+    const current = await analyzeRange(claudeDir, windows.current, args.deep, desktopDirFor(args));
+    const prior = args.singleWindow ? null : await analyzeRange(claudeDir, windows.prior, args.deep, desktopDirFor(args));
     const { report, warnings } = buildHabitsReport(current, prior, {
         unit: args.unit,
         topProjects: args.topProjects,
@@ -344,6 +372,8 @@ async function runHabits(claudeDir, args) {
         redactProjects: args.redactProjects,
         weekendDays: args.weekendDays,
     });
+    if (args.cowork)
+        report.caveats.coworkReadsLow = COWORK_READS_LOW;
     for (const warning of warnings)
         console.error(warning);
     // stdout stays JSON whether or not a page was written: it is the documented
@@ -409,6 +439,8 @@ Range (default 7d):
 Options:
   --deep                    include the per-prompt index
   --json                    emit JSON (the default, and the only, output)
+  --cowork                  also read Claude Desktop Cowork sessions (off by default; output tokens
+                            and cost read low for them; folder override: CCALYZE_DESKTOP_DIR)
   --update-prices           fetch the published prices and save them for this machine
   --check-prices            compare built-in prices with the published page (exit 1 on drift)
   --version, -v             print version
@@ -468,7 +500,9 @@ async function main() {
         return;
     }
     const range = resolveDateRange(args.rangeArg, args.customFrom, args.customTo);
-    const output = await analyzeRange(claudeDir, range, args.deep);
+    const output = await analyzeRange(claudeDir, range, args.deep, desktopDirFor(args));
+    if (args.cowork)
+        output.tips.unshift(COWORK_READS_LOW);
     // Output
     console.log(JSON.stringify(output, null, 2));
 }
